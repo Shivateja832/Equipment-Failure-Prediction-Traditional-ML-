@@ -55,7 +55,8 @@ The included [sample input](data/sample_input.csv) and [sample output](data/samp
 
 - **Dataset:** UCI AI4I 2020 Predictive Maintenance Dataset (10,000 synthetic industrial records).
 - **Target:** `Machine failure` (`1` = failure, `0` = no failure).
-- **Excluded from predictors:** `UDI` and `Product ID` are identifiers. Failure-mode flags (`TWF`, `HDF`, `PWF`, `OSF`, `RNF`) describe failure causes and are not available as prospective sensor inputs; using them would leak target information.
+- **Excluded from predictors:** `UDI` and `Product ID` are identifiers. Failure-mode flags (`TWF`, `HDF`, `PWF`, `OSF`, `RNF`) are retrospective diagnostic labels, not prospective sensor readings, and can expose target-related information.
+- **Label consistency:** In the downloaded source, 27 rows disagree between `Machine failure` and the logical OR of the five failure-mode flags: 18 have `RNF=1` while `Machine failure=0`, and 9 have `Machine failure=1` with all five flags set to 0. The application therefore treats `Machine failure` as the authoritative target and does not reconstruct it from the mode flags.
 - **Categorical feature:** `Type` is one-hot encoded. Numeric sensor features are standardized for Logistic Regression; Random Forest receives the same preprocessing for a consistent input pipeline. Preprocessing is fitted on training data only.
 - **Engineered features:** temperature difference (`Process temperature - Air temperature`) represents the sensor temperature gap. Mechanical power proxy (`Torque × Rotational speed × 2π/60`) combines two related operating measurements into a physically interpretable approximate power in watts. Original readings remain available to the models.
 
