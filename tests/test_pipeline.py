@@ -1,13 +1,38 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pandas as pd
 
 from equipment_failure.cli import predict, train
+from equipment_failure.models import build_models
 
 
 class PipelineTests(unittest.TestCase):
+    def test_training_rejects_too_few_minority_rows_for_cross_validation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            dataset_path = root / "small_training.csv"
+            rows = []
+            for index in range(10):
+                failure = int(index < 4)
+                rows.append(
+                    {
+                        "Type": "M",
+                        "Air temperature [K]": 298.0,
+                        "Process temperature [K]": 308.0,
+                        "Rotational speed [rpm]": 1500 + index,
+                        "Torque [Nm]": 40.0,
+                        "Tool wear [min]": index,
+                        "Machine failure": failure,
+                    }
+                )
+            pd.DataFrame(rows).to_csv(dataset_path, index=False)
+
+            with self.assertRaisesRegex(ValueError, "at least 5 training examples"):
+                train(dataset_path, root / "artifacts", 0.2)
+
     def test_training_artifacts_can_score_sensor_rows(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -50,7 +75,13 @@ class PipelineTests(unittest.TestCase):
                 ]
             ).to_csv(prediction_input, index=False)
 
-            results = train(dataset_path, output_directory, 0.2)
+            models = build_models()
+            models["random_forest"].set_params(
+                classifier__n_estimators=10,
+                classifier__n_jobs=1,
+            )
+            with patch("equipment_failure.cli.build_models", return_value=models):
+                results = train(dataset_path, output_directory, 0.2)
             predictions = predict(
                 output_directory / "models.joblib",
                 prediction_input,
@@ -63,6 +94,18 @@ class PipelineTests(unittest.TestCase):
                 set(results["models"]),
                 {"logistic_regression", "random_forest"},
             )
+            for model_results in results["models"].values():
+                self.assertEqual(model_results["cross_validation"]["splits"], 5)
+                self.assertEqual(model_results["cross_validation"]["repeats"], 2)
+                self.assertEqual(model_results["cross_validation"]["folds"], 10)
+                self.assertGreaterEqual(
+                    model_results["cross_validation"]["metrics"]["f1"]["validation_std"],
+                    0,
+                )
+                self.assertIn(
+                    "cv_f1_train_minus_validation",
+                    model_results["overfitting_analysis"],
+                )
             self.assertEqual(len(predictions), 1)
             self.assertTrue(0 <= predictions.loc[0, "failure_probability"] <= 1)
             self.assertIn(predictions.loc[0, "predicted_failure"], (0, 1))

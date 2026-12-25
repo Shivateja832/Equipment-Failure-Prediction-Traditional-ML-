@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -19,11 +20,22 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.pipeline import Pipeline
+from sklearn.model_selection import RepeatedStratifiedKFold, cross_validate
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from equipment_failure.data import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 
 RANDOM_STATE = 42
+CV_SPLITS = 5
+CV_REPEATS = 2
+CV_SCORING = (
+    "precision",
+    "recall",
+    "f1",
+    "roc_auc",
+    "average_precision",
+    "balanced_accuracy",
+)
 
 
 def _build_preprocessor() -> ColumnTransformer:
@@ -60,7 +72,7 @@ def build_models() -> dict[str, Pipeline]:
                     RandomForestClassifier(
                         class_weight="balanced_subsample",
                         min_samples_leaf=2,
-                        n_estimators=300,
+                        n_estimators=100,
                         n_jobs=-1,
                         random_state=RANDOM_STATE,
                     ),
@@ -92,6 +104,50 @@ def evaluate_model(model: Pipeline, features: pd.DataFrame, labels: pd.Series) -
             "false_negative": int(fn),
             "true_positive": int(tp),
         },
+    }
+
+
+def evaluate_cross_validation(
+    model: Pipeline,
+    features: pd.DataFrame,
+    labels: pd.Series,
+) -> dict[str, Any]:
+    """Evaluate a model on repeated stratified folds and report train/validation variability."""
+    cv_model = clone(model)
+    if isinstance(cv_model.named_steps["classifier"], RandomForestClassifier):
+        cv_model.set_params(classifier__n_jobs=1)
+
+    splitter = RepeatedStratifiedKFold(
+        n_splits=CV_SPLITS,
+        n_repeats=CV_REPEATS,
+        random_state=RANDOM_STATE,
+    )
+    scores = cross_validate(
+        cv_model,
+        features,
+        labels,
+        cv=splitter,
+        scoring=CV_SCORING,
+        return_train_score=True,
+        n_jobs=1,
+    )
+    metrics: dict[str, dict[str, float]] = {}
+    for metric in CV_SCORING:
+        validation_scores = scores[f"test_{metric}"]
+        train_scores = scores[f"train_{metric}"]
+        metrics[metric] = {
+            "validation_mean": float(np.mean(validation_scores)),
+            "validation_std": float(np.std(validation_scores)),
+            "train_mean": float(np.mean(train_scores)),
+            "train_minus_validation_mean": float(
+                np.mean(train_scores) - np.mean(validation_scores)
+            ),
+        }
+    return {
+        "folds": int(len(scores["test_f1"])),
+        "splits": CV_SPLITS,
+        "repeats": CV_REPEATS,
+        "metrics": metrics,
     }
 
 

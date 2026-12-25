@@ -19,8 +19,10 @@ from equipment_failure.data import (
     validate_training_data,
 )
 from equipment_failure.models import (
+    CV_SPLITS,
     RANDOM_STATE,
     build_models,
+    evaluate_cross_validation,
     evaluate_model,
     get_feature_interpretation,
 )
@@ -41,6 +43,12 @@ def train(data_path: Path | None, output_dir: Path, test_size: float) -> dict[st
         random_state=RANDOM_STATE,
         stratify=labels,
     )
+    minority_train_count = int(y_train.value_counts().min())
+    if minority_train_count < CV_SPLITS:
+        raise ValueError(
+            f"Repeated stratified cross-validation requires at least {CV_SPLITS} "
+            f"training examples in each class; the training split has {minority_train_count}."
+        )
 
     models = build_models()
     results: dict[str, Any] = {
@@ -61,18 +69,24 @@ def train(data_path: Path | None, output_dir: Path, test_size: float) -> dict[st
     }
 
     for name, model in models.items():
+        cross_validation = evaluate_cross_validation(model, x_train, y_train)
         model.fit(x_train, y_train)
         train_metrics = evaluate_model(model, x_train, y_train)
         test_metrics = evaluate_model(model, x_test, y_test)
         results["models"][name] = {
+            "cross_validation": cross_validation,
             "train": train_metrics,
             "test": test_metrics,
             "overfitting_analysis": {
                 "f1_train_minus_test": train_metrics["f1"] - test_metrics["f1"],
                 "roc_auc_train_minus_test": train_metrics["roc_auc"] - test_metrics["roc_auc"],
+                "cv_f1_train_minus_validation": cross_validation["metrics"]["f1"][
+                    "train_minus_validation_mean"
+                ],
                 "interpretation": (
-                    "Positive gaps indicate better in-sample than holdout performance; "
-                    "they are warning signals, not proof of overfitting."
+                    "Positive holdout or cross-validation gaps indicate better in-sample "
+                    "than validation performance; they are warning signals, not proof "
+                    "of overfitting."
                 ),
             },
             "top_features": get_feature_interpretation(model),

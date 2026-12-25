@@ -64,7 +64,7 @@ The included [sample input](data/sample_input.csv) and [sample output](data/samp
 
 `metrics.json` reports precision, recall, F1, ROC-AUC, average precision (PR-AUC), balanced accuracy, and confusion-matrix counts at a fixed probability threshold of 0.5. It includes failure prevalence because the dataset is class-imbalanced; precision/recall, average precision, and the confusion matrix therefore accompany balanced accuracy. No threshold tuning or hyperparameter search is performed.
 
-For each model, metrics are computed on both its training rows and the untouched stratified test rows. The train-minus-test F1 and ROC-AUC differences are descriptive overfitting indicators: large positive gaps can signal overfitting, but one split is not proof. Compare test results between models rather than relying on training scores.
+For each model, repeated stratified 5-fold cross-validation (two repeats, ten folds total) runs only on the training partition. The report includes mean and standard deviation for each validation metric and the mean training-minus-validation gap. Final metrics are also computed on the untouched stratified test rows. These CV and train/test differences are overfitting indicators, not proof; the repeated folds show variability beyond a single split. Compare validation and final test results rather than relying on training scores.
 
 Top Logistic Regression features are shown as signed coefficients in the transformed feature space; top Random Forest features are impurity-based importance values. These are model-specific associations, not causal effects. Correlated sensor inputs can divide or distort importance.
 
@@ -75,9 +75,18 @@ With the default 80/20 stratified split (seed 42) and class-weighted estimators,
 | Model | Test precision | Test recall | Test F1 | Test ROC-AUC | Test average precision | Train-to-test F1 gap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Logistic Regression | 0.177 | 0.868 | 0.294 | 0.934 | 0.466 | -0.018 |
-| Random Forest | 0.929 | 0.765 | 0.839 | 0.968 | 0.861 | 0.156 |
+| Random Forest | 0.946 | 0.779 | 0.855 | 0.966 | 0.860 | 0.140 |
 
-On this run, Random Forest had higher test precision, F1, ROC-AUC, and average precision, while Logistic Regression caught more failures (higher recall) but generated more false alarms. Random Forest's positive train/test F1 gap indicates some overfitting signal, although its test performance remained stronger on this split. Exact metrics can vary with dependency versions; the dataset's failure rate was 3.39%, and these metrics should not be treated as a production performance guarantee.
+On this run, Random Forest had higher test precision, F1, and average precision, while Logistic Regression caught more failures (higher recall) but generated more false alarms. Random Forest's positive train/test F1 gap indicates some overfitting signal, although its test performance remained stronger on this split. Exact metrics can vary with dependency versions; the dataset's failure rate was 3.39%, and these metrics should not be treated as a production performance guarantee.
+
+Repeated cross-validation was run on the training partition only (five stratified folds, repeated twice; ten validation folds total):
+
+| Model | CV F1 mean ± SD | CV ROC-AUC mean ± SD | CV train-validation F1 gap |
+| --- | ---: | ---: | ---: |
+| Logistic Regression | 0.273 ± 0.017 | 0.919 ± 0.013 | 0.003 |
+| Random Forest | 0.824 ± 0.031 | 0.972 ± 0.014 | 0.171 |
+
+Random Forest leads on mean cross-validation F1 and ROC-AUC, but its larger train-validation gap signals a meaningful overfitting risk. Logistic Regression has a small cross-validation F1 gap and higher recall at the fixed 0.5 threshold. These differences make the model trade-off clearer than a single holdout score alone.
 
 ## Tests
 
@@ -85,8 +94,10 @@ On this run, Random Forest had higher test precision, F1, ROC-AUC, and average p
 python -m unittest discover -s tests -v
 ```
 
+GitHub Actions runs the dependency check, test suite, and wheel build on pushes and pull requests to `main`.
+
 ## Assumptions, trade-offs, and production improvements
 
 - **Assumptions:** UCI's synthetic AI4I records are suitable to demonstrate the requested binary classification workflow; failure labels are the target; all six supplied input fields are measured before a prediction is made.
-- **Trade-offs:** A single stratified holdout keeps the comparison simple and reproducible but makes estimates split-dependent. Fixed 0.5 threshold and class weighting avoid tuning on the test data, but they do not encode operating costs. Built-in feature importance is easy to inspect but not causal or directly comparable across model families.
-- **Production improvements:** Validate on time-ordered and machine/site-separated data; calibrate probabilities and select thresholds with maintenance costs and intervention capacity; use cross-validation and repeated evaluation; monitor drift, failure recall, false alarms, and data quality; add model/version governance and secure serving; establish safety review before operational use.
+- **Trade-offs:** Repeated cross-validation plus a stratified final holdout gives more robust estimates than one split, but random splits still do not establish generalization to future periods or unseen sites. The fixed 0.5 threshold and class weighting do not encode operating costs. Built-in feature importance is easy to inspect but not causal or directly comparable across model families.
+- **Production improvements:** Validate on time-ordered and machine/site-separated data; calibrate probabilities and select thresholds with maintenance costs and intervention capacity; stress-test performance across future periods and sites; monitor drift, failure recall, false alarms, and data quality; add model/version governance and secure serving; establish safety review before operational use.
