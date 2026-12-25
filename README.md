@@ -16,7 +16,7 @@ python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-Alternatively, install dependencies from `requirements.txt`. Run commands from the project root.
+Run commands from the project root. `pyproject.toml` is the single source of truth for runtime dependencies.
 
 ## Train and compare
 
@@ -32,7 +32,7 @@ python -m equipment_failure train --data "C:\path\to\ai4i2020.csv"
 
 The stratified 80/20 split and random seed 42 are the defaults. The run writes:
 
-- `artifacts/metrics.json` — train and test metrics, feature interpretation, and train/test performance gaps for both models.
+- `artifacts/metrics.json` — cross-validation, train, and test metrics; feature interpretation; and cross-validation and train/test performance gaps for both models.
 - `artifacts/models.joblib` — fitted preprocessing/model pipelines for prediction.
 
 Use `--test-size` (strictly between 0 and 0.5) or `--output-dir` to change those defaults.
