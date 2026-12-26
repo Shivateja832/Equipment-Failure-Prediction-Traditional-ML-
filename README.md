@@ -16,7 +16,7 @@ python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-Run commands from the project root. `pyproject.toml` is the single source of truth for runtime dependencies.
+Run commands from the project root. For a non-editable install, use `python -m pip install -r requirements.txt`; that file installs the local project and reads its dependencies from `pyproject.toml`, so package versions are not duplicated.
 
 ## Train and compare
 
